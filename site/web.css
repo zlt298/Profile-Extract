@@ -1,0 +1,40 @@
+/* Additions for the browser version (style.css is shared with the desktop tool). */
+body { background: var(--bg); }
+.empty {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  padding: 16px; pointer-events: none;
+}
+.empty[hidden] { display: none; }
+.empty-box {
+  pointer-events: auto; max-width: 440px; text-align: center; padding: 28px 32px;
+  background: var(--panel); border: 1px dashed var(--line); border-radius: 10px; line-height: 1.5;
+}
+.empty-box h1 { font-size: 18px; margin: 0 0 8px; }
+.empty-box p { margin: 8px 0; }
+.empty-box button { font-size: 14px; padding: 8px 18px; }
+.small { font-size: 11px; }
+code { font: 12px ui-monospace, monospace; background: var(--panel-2); padding: 1px 4px; border-radius: 3px; }
+#stage.drop { outline: 2px dashed var(--accent); outline-offset: -8px; }
+#stage.drop .empty-box { border-color: var(--accent); }
+.loading {
+  position: absolute; top: 12px; right: 12px; display: flex; gap: 8px; align-items: center;
+  background: rgba(31, 34, 38, .95); border: 1px solid var(--line); padding: 6px 12px; border-radius: 16px;
+}
+.loading[hidden] { display: none; }
+.loading.error { border-color: var(--warn); color: var(--warn); max-width: 60%; }
+.loading.error .spinner { display: none; }
+.spinner {
+  width: 12px; height: 12px; border: 2px solid var(--muted); border-top-color: var(--accent);
+  border-radius: 50%; animation: spin .8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Narrow screens: stack the side panel under the drawing. */
+@media (max-width: 760px) {
+  header { height: auto; flex-wrap: wrap; padding: 8px 12px; gap: 8px; }
+  header .file { flex-basis: 100%; }
+  main { flex-direction: column; height: auto; }
+  #stage { height: 60vh; flex: none; }
+  aside { width: 100%; border-left: 0; border-top: 1px solid var(--line); }
+}
+.hint:empty { display: none; }

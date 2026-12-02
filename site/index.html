@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Profile Extractor</title>
+<meta name="description" content="Extract a turning profile from a DXF drawing, in the browser.">
+<link rel="stylesheet" href="style.css?v=1">
+<link rel="stylesheet" href="web.css?v=1">
+</head>
+<body>
+<header>
+  <div class="file" id="fileName">Profile Extractor</div>
+  <div class="modes" role="radiogroup" aria-label="Pick mode">
+    <button data-mode="region" class="on" title="Click inside the part (R)">Region <kbd>R</kbd></button>
+    <button data-mode="edge" title="Click a profile line or arc (E)">Edge <kbd>E</kbd></button>
+    <button data-mode="manual" title="Click elements to add/remove them (M)">Manual <kbd>M</kbd></button>
+    <button data-mode="axis" title="Click to set the rotation axis (A)">Axis <kbd>A</kbd></button>
+    <button data-mode="ignore" title="Click an element to ignore it (I)">Ignore <kbd>I</kbd></button>
+  </div>
+  <div class="actions">
+    <button id="btnOpen" title="Open a DXF file from this computer (Ctrl+O)">Open DXF…</button>
+    <button id="btnFit" title="Zoom to frame (F, or double-click middle button)">Fit</button>
+    <button id="btnSave" class="primary" disabled title="Download [name]-profile.dxf (Enter)">Save profile</button>
+  </div>
+  <input type="file" id="fileInput" accept=".dxf" hidden>
+</header>
+<main>
+  <div id="stage">
+    <svg id="view" xmlns="http://www.w3.org/2000/svg">
+      <g id="bg"></g>
+      <g id="overlay">
+        <path id="candFill" class="cand-fill"/>
+        <g id="selEdges"></g>
+        <g id="virtEdges"></g>
+        <g id="markers"></g>
+        <line id="axisLine" class="axis"/>
+        <path id="hover" class="hover"/>
+      </g>
+    </svg>
+    <div id="empty" class="empty">
+      <div class="empty-box">
+        <h1>Turning profile extractor</h1>
+        <p>Open a DXF drawing, click the part, and download its profile as <code>[name]-profile.dxf</code>.</p>
+        <p><button id="btnOpenEmpty" class="primary">Open DXF…</button></p>
+        <p class="muted">or drop a .dxf file here</p>
+        <p class="muted small">The drawing stays on this computer: it is read and processed in your browser and is never uploaded.</p>
+      </div>
+    </div>
+    <div id="loading" class="loading"><span class="spinner"></span><span id="loadingText">Starting…</span></div>
+    <div id="hint" class="hint"></div>
+    <div id="busy" class="busy" hidden>Working…</div>
+  </div>
+  <aside>
+    <section>
+      <h2>Selection</h2>
+      <p id="status" class="status">Open a DXF drawing to start.</p>
+      <ol id="cands" class="cands"></ol>
+      <div id="notes" class="notes"></div>
+    </section>
+    <section>
+      <h2>Output preview <span id="orient" class="tag"></span></h2>
+      <svg id="preview" xmlns="http://www.w3.org/2000/svg"></svg>
+      <div class="row">
+        <button id="btnFlip" disabled title="Mirror left/right (X)">Flip <kbd>X</kbd></button>
+        <span id="count" class="muted"></span>
+      </div>
+      <p id="outPath" class="muted path"></p>
+    </section>
+    <section>
+      <details>
+        <summary>Detection settings</summary>
+        <label>Endpoint tolerance (mm) <input id="tol" type="number" step="0.005" min="0.0001"></label>
+        <label>Max gap to close (mm) <input id="maxGap" type="number" step="0.1" min="0"></label>
+        <label class="check"><input id="planarize" type="checkbox"> Split crossing lines within a drawn object</label>
+        <label class="check"><input id="blocks" type="checkbox"> Include block geometry</label>
+        <div class="row"><span class="muted">Axis y:</span> <span id="axisVal"></span></div>
+        <div class="row"><span class="muted">Ignored elements:</span> <span id="ignCount">0</span>
+          <button id="btnClearIgn" class="small">Clear</button></div>
+        <h3>Layers</h3>
+        <div id="layers" class="layers"></div>
+      </details>
+    </section>
+    <section class="help">
+      <details>
+        <summary>Controls</summary>
+        <ul>
+          <li>Wheel: zoom at cursor · Hold middle button: pan</li>
+          <li>Region: click inside the part · <kbd>Shift</kbd>+click adds/removes a region</li>
+          <li><kbd>Tab</kbd>: next candidate · <kbd>Esc</kbd>: clear · <kbd>Ctrl</kbd>+<kbd>Z</kbd>: undo</li>
+          <li><kbd>Enter</kbd>: download profile · <kbd>Ctrl</kbd>+<kbd>O</kbd>: open a drawing</li>
+          <li>Orange = gap bridged · Cyan = closed along axis · Yellow dots = junctions</li>
+        </ul>
+      </details>
+    </section>
+  </aside>
+</main>
+<dialog id="dlg">
+  <form method="dialog">
+    <p id="dlgMsg"></p>
+    <div class="row end">
+      <button value="cancel" id="dlgCancel">Cancel</button>
+      <button value="ok" class="primary" id="dlgOk">OK</button>
+    </div>
+  </form>
+</dialog>
+<script src="app.js?v=1"></script>
+</body>
+</html>
