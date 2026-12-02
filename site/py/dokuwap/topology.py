@@ -23,6 +23,7 @@ class Settings:
     max_gap: float = 1.0            # max gap to bridge / overshoot to trim (mm)
     axis_y: Optional[float] = None  # rotation axis (horizontal line y = axis_y)
     include_blocks: bool = False
+    centerline_outline: bool = True  # use outline drawn in a centre linetype by mistake
     planarize: bool = True          # split crossings within one connected object
     disabled_layers: set = field(default_factory=set)
     ignored_handles: set = field(default_factory=set)
@@ -338,6 +339,9 @@ def build_topology(drawing: Drawing, st: Settings) -> Topology:
             if s.layer not in st.disabled_layers and s.handle not in st.ignored_handles]
     if st.include_blocks:
         segs += [replace(s) for s in drawing.block_segs if s.handle not in st.ignored_handles]
+    if st.centerline_outline:
+        segs += [replace(s) for s in drawing.centerline_segs
+                 if s.layer not in st.disabled_layers and s.handle not in st.ignored_handles]
     ext = drawing.extents
     cell = max(drawing.diag / 150.0, st.tol * 4)
     tol = st.tol

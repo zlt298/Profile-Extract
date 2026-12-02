@@ -31,26 +31,27 @@ The output follows dokuwap's convention:
 | `site/web.css` | Styles added for the browser version (start screen, loading indicator, narrow screens). |
 | `site/worker.js` | Web Worker that starts Pyodide, loads ezdxf and the Python code, and answers the page's calls. |
 | `site/py/webapi.py` | Replaces dokuwap's Flask routes (`state`, `pick`, `preview`, `save`, …) with plain functions. |
-| `site/py/dokuwap/` | Unchanged copy of dokuwap's extraction core: `geom`, `drawing`, `topology`, `profile`, `export`, `session`, `render`. `SOURCE` records the commit. |
+| `site/py/dokuwap/` | dokuwap's extraction core (`geom`, `drawing`, `topology`, `profile`, `export`, `session`, `render`), forked from the dokuwap commit in `SOURCE` and maintained here. See *Changes from dokuwap*. |
 | `site/wheels/` | The ezdxf 1.4.5 wheel (MIT licence). Its other dependencies ship with Pyodide. |
 | `site/fonts/` | Noto Sans JP, subset to JIS X 0208 (SIL Open Font License, `OFL.txt`). The browser has no system fonts, so ezdxf uses this one for all text in a drawing, including the SHX fonts. Without it, text and dimensions would be hidden. |
 | `tools/build_font.py` | Rebuilds that font from the Noto Sans JP variable font. |
-| `tools/sync_from_dokuwap.sh` | Re-copies the core after dokuwap changes. |
+| `tests/test_centerline_outline.py` | Synthetic drawings for the centre-line outline rule. |
 | `tests/test_webapi.py` | Runs `webapi.py` against dokuwap's sample drawings and compares the output with the reference profiles. |
 
 Pyodide 0.29.5 is loaded from the jsDelivr CDN (see `site/worker.js`).
 
-## Updating from dokuwap
+## Changes from dokuwap
 
-```bash
-tools/sync_from_dokuwap.sh ../dokuwap
-```
+The extraction code started as a copy of dokuwap and is now maintained in this repository.
 
-Then bump `APP_VERSION` in `site/app.js` and the `?v=` numbers in `site/index.html`, so browsers fetch the new files.
+- **Outline drawn in a centre-line linetype.** dokuwap ignores every centre-line element, so outline drawn with the CENTER linetype still active leaves a hole in the profile. Here, a chain of centre-line elements counts as outline when both of its free ends land exactly (within 0.01 mm) on ends of ordinary outline elements. Real centre lines cross the part or stop in empty space, so they don't match.
+  - A horizontal line on the rotation axis is never used: it is the axis.
+  - Elements used this way are drawn dash-dot in the selection, and the side panel says how many the profile uses.
+  - **Detection settings → Use outline drawn in centre-line linetype** turns it off.
 
 ## Testing
 
-The sample drawings stay in the private dokuwap repository. The tests look for a dokuwap checkout at `../dokuwap` or at `$DOKUWAP_DIR`, and skip when there is none.
+`tests/test_centerline_outline.py` needs no drawings. `tests/test_webapi.py` uses the sample drawings in the private dokuwap repository: it looks for a dokuwap checkout at `../dokuwap` or at `$DOKUWAP_DIR`, and skips when there is none.
 
 ```bash
 pip install "ezdxf>=1.3,<2" Pillow pytest

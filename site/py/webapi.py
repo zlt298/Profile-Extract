@@ -98,10 +98,13 @@ def state(_b=None) -> dict:
                             for a in d.axis_candidates],
         "settings": {"tol": st.tol, "max_gap": st.max_gap,
                      "include_blocks": st.include_blocks, "planarize": st.planarize,
+                     "centerline_outline": st.centerline_outline,
                      "disabled_layers": sorted(st.disabled_layers),
                      "ignored_handles": sorted(st.ignored_handles)},
         "layers": [{"name": k, **v} for k, v in sorted(d.layers.items())],
         "has_blocks": bool(d.block_segs),
+        # handles of outline elements drawn in a centre linetype (used when enabled)
+        "centerline_handles": sorted({s.handle for s in d.centerline_segs}),
     }
 
 
@@ -189,6 +192,8 @@ def settings(b: dict) -> dict:
         st.axis_y = None if b["axis_y"] is None else float(b["axis_y"])
     if "include_blocks" in b:
         st.include_blocks = bool(b["include_blocks"])
+    if "centerline_outline" in b:
+        st.centerline_outline = bool(b["centerline_outline"])
     if "planarize" in b:
         st.planarize = bool(b["planarize"])
     if "disabled_layers" in b:

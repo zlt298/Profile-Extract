@@ -14,6 +14,9 @@ from .geom import TAU, Seg, make_arc, make_line, norm_angle
 FRAME_LAYER = "KCAD_ZUWAKU"
 ALWAYS_EXCLUDED_LAYERS = {"KCAD_ZUWAKU", "DEFPOINTS"}
 CURVE_FLATTEN = 0.005  # mm chord deviation for splines/ellipses
+# Centre-line elements whose chain ends land this close to outline ends are outline
+# drawn in the wrong linetype (see bridging_centerlines).
+CENTERLINE_JOIN_TOL = 0.01
 
 
 @dataclass
@@ -32,6 +35,8 @@ class Drawing:
     frame: Optional[tuple[float, float, float, float]]
     segs: list[Seg]                 # plain entities inside the frame
     block_segs: list[Seg]           # geometry from block references inside the frame
+    # outline mistakenly drawn in a centre-line linetype (see bridging_centerlines)
+    centerline_segs: list[Seg] = field(default_factory=list)
     layers: dict[str, dict] = field(default_factory=dict)
     axis_candidates: list[AxisCandidate] = field(default_factory=list)
     insunits: int = 0
@@ -174,6 +179,7 @@ def load_drawing(dxf_path: str, source_path: Optional[str] = None) -> Drawing:
     block_segs: list[Seg] = []
     layers: dict[str, dict] = {}
     centerlines: list[tuple[float, float, float, str]] = []
+    center_cands: list[Seg] = []    # centre-linetype elements inside the frame
 
     def color_of(e) -> int:
         c = e.dxf.get("color", 256)
@@ -205,12 +211,16 @@ def load_drawing(dxf_path: str, source_path: Optional[str] = None) -> Drawing:
             continue
         lt = effective_linetype(doc, e)
         if not is_continuous(lt):
-            if t == "LINE" and is_centerline_type(lt):
-                s, en = Vec3(e.dxf.start), Vec3(e.dxf.end)
-                L = (s - en).magnitude
-                if L > 0 and abs(s.y - en.y) <= 1e-6 * L + 1e-9:
-                    if frame is None or _inside((min(s.x, en.x), s.y, max(s.x, en.x), s.y), frame, margin):
-                        centerlines.append((s.y, min(s.x, en.x), max(s.x, en.x), e.dxf.handle))
+            if is_centerline_type(lt):
+                if t == "LINE":
+                    s, en = Vec3(e.dxf.start), Vec3(e.dxf.end)
+                    L = (s - en).magnitude
+                    if L > 0 and abs(s.y - en.y) <= 1e-6 * L + 1e-9:
+                        if frame is None or _inside((min(s.x, en.x), s.y, max(s.x, en.x), s.y), frame, margin):
+                            centerlines.append((s.y, min(s.x, en.x), max(s.x, en.x), e.dxf.handle))
+                for s in entity_segs(doc, e, e.dxf.handle, color_of(e)):
+                    if frame is None or _inside(s.bbox(), frame, margin):
+                        center_cands.append(s)
             continue
         for s in entity_segs(doc, e, e.dxf.handle, color_of(e)):
             if frame is None or _inside(s.bbox(), frame, margin):
@@ -221,7 +231,23 @@ def load_drawing(dxf_path: str, source_path: Optional[str] = None) -> Drawing:
     segs, n1 = drop_covered(segs)
     block_segs, n2 = drop_covered(block_segs)
 
-    # group horizontal centrelines by y
+    groups = axis_groups(centerlines)
+    main_axis = groups[0].y if groups else None
+    centerline_segs = bridging_centerlines(segs, center_cands, main_axis)
+    if centerline_segs:     # outline pieces are not axis candidates
+        used = {s.handle for s in centerline_segs}
+        groups = axis_groups([c for c in centerlines if c[3] not in used])
+
+    insunits = int(doc.header.get("$INSUNITS", 0) or 0)
+    return Drawing(dxf_path=dxf_path, source_path=source_path or dxf_path, doc=doc, frame=frame,
+                   segs=segs, block_segs=block_segs, centerline_segs=centerline_segs,
+                   layers=layers,
+                   axis_candidates=groups, insunits=insunits, covered_removed=n1 + n2)
+
+
+# ---------------------------------------------------------------- redundant elements
+def axis_groups(centerlines: list[tuple[float, float, float, str]]) -> list[AxisCandidate]:
+    """Group horizontal centre lines by y, longest total length first."""
     groups: list[AxisCandidate] = []
     for y, x0, x1, _h in sorted(centerlines):
         for g in groups:
@@ -232,14 +258,82 @@ def load_drawing(dxf_path: str, source_path: Optional[str] = None) -> Drawing:
         else:
             groups.append(AxisCandidate(y, x0, x1, x1 - x0))
     groups.sort(key=lambda g: -g.length)
-
-    insunits = int(doc.header.get("$INSUNITS", 0) or 0)
-    return Drawing(dxf_path=dxf_path, source_path=source_path or dxf_path, doc=doc, frame=frame,
-                   segs=segs, block_segs=block_segs, layers=layers,
-                   axis_candidates=groups, insunits=insunits, covered_removed=n1 + n2)
+    return groups
 
 
-# ---------------------------------------------------------------- redundant elements
+def bridging_centerlines(outline: list[Seg], cands: list[Seg], axis_y: Optional[float],
+                         tol: float = CENTERLINE_JOIN_TOL) -> list[Seg]:
+    """Centre-line elements that are really outline drawn in the wrong linetype.
+
+    Centre-linetype elements are normally excluded. But a drafter sometimes draws part of
+    the outline with the CENTER linetype still active, which leaves a hole in the outline.
+    Such pieces form a chain whose two free ends land exactly on ends of continuous
+    outline elements. Real centre lines cross the part or stop in empty space, so they
+    never do that. A horizontal line on the rotation axis is never taken: it is the axis.
+    """
+    if not cands or not outline:
+        return []
+
+    def key(p):
+        return (round(p[0] / tol), round(p[1] / tol))
+
+    def near(p, buckets) -> int:
+        kx, ky = key(p)
+        n = 0
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for q in buckets.get((kx + dx, ky + dy), ()):
+                    if math.hypot(p[0] - q[0], p[1] - q[1]) <= tol:
+                        n += 1
+        return n
+
+    outline_ends: dict = {}
+    for s in outline:
+        for p in (s.p0, s.p1):
+            outline_ends.setdefault(key(p), []).append(p)
+
+    def on_axis(s: Seg) -> bool:
+        return (axis_y is not None and s.kind == "line"
+                and abs(s.p0[1] - axis_y) <= tol and abs(s.p1[1] - axis_y) <= tol)
+
+    cands = [s for s in cands if not on_axis(s)]
+    # chains: centre pieces joined end to end
+    parent = list(range(len(cands)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    cand_ends: dict = {}
+    for i, s in enumerate(cands):
+        for p in (s.p0, s.p1):
+            cand_ends.setdefault(key(p), []).append((p, i))
+    for i, s in enumerate(cands):
+        for p in (s.p0, s.p1):
+            kx, ky = key(p)
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    for q, j in cand_ends.get((kx + dx, ky + dy), ()):
+                        if j != i and math.hypot(p[0] - q[0], p[1] - q[1]) <= tol:
+                            parent[find(i)] = find(j)
+    chains: dict[int, list[int]] = {}
+    for i in range(len(cands)):
+        chains.setdefault(find(i), []).append(i)
+
+    out: list[Seg] = []
+    for members in chains.values():
+        pts = [p for i in members for p in (cands[i].p0, cands[i].p1)]
+        local: dict = {}
+        for p in pts:
+            local.setdefault(key(p), []).append(p)
+        free = [p for p in pts if near(p, local) == 1]
+        if len(free) == 2 and all(near(p, outline_ends) for p in free):
+            out.extend(cands[i] for i in members)
+    return out
+
+
 COVER_TOL = 0.01
 
 

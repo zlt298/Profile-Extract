@@ -24,7 +24,7 @@ const S = {
 // ------------------------------------------------------------------ Python worker
 // The desktop tool talks to a Flask server; here the same Python runs in a Web Worker
 // (Pyodide), and api("/api/<name>", body) is forwarded to webapi.<name>(body) there.
-const APP_VERSION = "1";
+const APP_VERSION = "2";
 const worker = new Worker(`worker.js?v=${APP_VERSION}`);
 const pending = new Map();
 let nextId = 0, pyReady = false, pyFatal = null;
@@ -360,6 +360,7 @@ function renderSelection() {
     const s = S.byId.get(id);
     if (!s) continue;
     if (s.v) el("path", { d: segD(s), class: s.v }, virt);
+    else if (centerlineHandles.has(s.h)) el("path", { d: segD(s), class: "cl" }, virt);
     else real += segD(s);
   }
   if (real) el("path", { d: real }, sel);
@@ -421,6 +422,8 @@ async function updatePreview() {
   const axis = virt.filter((s) => s.v === "axis").length;
   if (axis) note("Closed along the rotation axis (cyan).", "info");
   if (gaps) note(`${gaps} small gap(s) bridged (orange). Check them before saving.`);
+  const cl = [...S.edges].filter((i) => { const s = S.byId.get(i); return s && !s.v && centerlineHandles.has(s.h); }).length;
+  if (cl) note(`${cl} element(s) drawn in a centre-line linetype are used as outline (dash-dot). Check them before saving.`);
   const c = S.cands[S.ci];
   if (c && c.slivers && c.slivers.length) note("Includes a thin sliver next to the outline (two outlines drawn close together). If that is an old outline, pick the next candidate (Tab).");
   if (rep.junctions.length && S.mode !== "manual") note(`${rep.junctions.length} junction(s) on the outline (yellow). Tab shows other interpretations.`, "info");
@@ -481,6 +484,9 @@ function renderSettings() {
   $("planarize").checked = st.planarize;
   $("blocks").checked = st.include_blocks;
   $("blocks").disabled = !S.info.has_blocks;
+  $("clOutline").checked = st.centerline_outline;
+  $("clOutline").disabled = !S.info.centerline_handles.length;
+  $("clCount").textContent = S.info.centerline_handles.length ? `(${S.info.centerline_handles.length} found)` : "";
   $("axisVal").textContent = S.info.axis_y == null ? "not set (use Axis mode)" : f3(S.info.axis_y);
   $("ignCount").textContent = st.ignored_handles.length;
   const box = $("layers");
@@ -506,6 +512,7 @@ $("tol").onchange = () => updateSettings({ tol: parseFloat($("tol").value) });
 $("maxGap").onchange = () => updateSettings({ max_gap: parseFloat($("maxGap").value) });
 $("planarize").onchange = () => updateSettings({ planarize: $("planarize").checked });
 $("blocks").onchange = () => updateSettings({ include_blocks: $("blocks").checked });
+$("clOutline").onchange = () => updateSettings({ centerline_outline: $("clOutline").checked });
 $("btnClearIgn").onclick = () => updateSettings({ ignored_handles: [] });
 
 // ------------------------------------------------------------------ modes & keys
@@ -569,8 +576,11 @@ window.addEventListener("keydown", (evt) => {
 });
 
 // ------------------------------------------------------------------ loading
+let centerlineHandles = new Set();   // outline elements drawn in a centre-line linetype
+
 async function loadState() {
   S.info = await api("/api/state");
+  centerlineHandles = new Set(S.info.settings.centerline_outline ? S.info.centerline_handles : []);
   $("fileName").textContent = S.info.name;
   $("fileName").title = S.info.source;
   document.title = `${S.info.name} · Profile Extractor`;
